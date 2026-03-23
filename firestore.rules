@@ -1,0 +1,66 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.userId;
+    }
+    function isAdmin() {
+      return isAuthenticated() && 
+        (request.auth.token.email == "satyanithin24@gmail.com" && request.auth.token.email_verified == true);
+    }
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+    function isValidUser(data) {
+      return data.uid == request.auth.uid &&
+             isValidEmail(data.email) &&
+             (data.displayName == null || (data.displayName is string && data.displayName.size() < 100));
+    }
+
+    function isValidDocument(data) {
+      return data.userId == request.auth.uid &&
+             data.content is string && data.content.size() > 0 && data.content.size() < 50000 &&
+             data.type in ['humanize', 'paraphrase', 'summarize', 'grammar', 'note', 'detect', 'plagiarism'] &&
+             (data.title == null || (data.title is string && data.title.size() < 200)) &&
+             data.createdAt is string && data.createdAt.size() < 100 &&
+             data.updatedAt is string && data.updatedAt.size() < 100 &&
+             (!('aiScore' in data) || data.aiScore is number) &&
+             (!('similarityScore' in data) || data.similarityScore is number) &&
+             (!('perplexity' in data) || data.perplexity is number) &&
+             (!('burstiness' in data) || data.burstiness is number) &&
+             (!('sourcesCount' in data) || data.sourcesCount is number);
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId) && isValidUser(request.resource.data);
+      allow update: if isOwner(userId) && isValidUser(request.resource.data);
+    }
+
+    match /documents/{docId} {
+      allow read: if isDocOwner() || isAdmin();
+      allow create: if isAuthenticated() && isValidDocument(request.resource.data);
+      allow update: if isDocOwner() && isValidDocument(request.resource.data);
+      allow delete: if isDocOwner() || isAdmin();
+    }
+  }
+}
